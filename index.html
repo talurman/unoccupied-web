@@ -114,9 +114,33 @@
 
       document.querySelector("#unity-loading-bar").style.display = "block";
 
+      // Static hosting (including GitHub Pages) may serve the gzip files without
+      // Content-Encoding. Decode them locally and hand Unity standard resources.
+      async function decodedResource(url, type) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Cannot load " + url + " (" + response.status + ")");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let blob = new Blob([bytes], {type});
+        if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+          if (typeof DecompressionStream === "undefined") throw new Error("Please use a recent browser that supports gzip decompression.");
+          blob = await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip")), {
+            headers: {"Content-Type": type}
+          }).blob();
+        }
+        return URL.createObjectURL(blob);
+      }
       var script = document.createElement("script");
       script.src = loaderUrl;
-      script.onload = () => {
+      script.onload = async () => {
+        try {
+          config.frameworkUrl = await decodedResource(config.frameworkUrl, "application/javascript");
+          config.codeUrl = await decodedResource(config.codeUrl, "application/wasm");
+          config.dataUrl = await decodedResource(config.dataUrl, "application/octet-stream");
+          config.cacheControl = () => "no-store";
+        } catch (error) {
+          unityShowBanner(error.message, "error");
+          return;
+        }
         createUnityInstance(canvas, config, (progress) => {
           document.querySelector("#unity-progress-bar-full").style.width = 100 * progress + "%";
               }).then((unityInstance) => {
